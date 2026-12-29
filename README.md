@@ -270,6 +270,20 @@ Press **`⌃ ⌥ ⌘ X`** anytime to immediately kill UU Remote and drop straigh
 
    Press `Win + R`, enter `shell:startup`, and place a shortcut to **`启动守护.vbs`** inside that folder.
 
+6. **Emergency Disconnect & Lock Shortcut (Built-in, keeps Wi-Fi on)**
+
+   While the daemon is running, press **`Ctrl + Alt + Shift + X`** from any window to immediately attempt closing UU Remote and trigger **`Win + L`** (does **not** turn off Wi-Fi or disrupt downloads/calls).
+
+   - **Customize or disable**:
+     - Custom combo: `python uu_auto_lock.py --hotkey "ctrl+alt+x"`
+     - Disable hotkey: `python uu_auto_lock.py --no-hotkey`
+     - One-shot trigger via CLI: `python uu_auto_lock.py --panic`
+   - **Standalone fallback (works even if the daemon isn't running)**: Double-click **`紧急断开.bat`**.
+   - **Conflict safety**: If the hotkey is already used by another app, `uulock` logs a warning and keeps the auto-lock daemon running normally. Stopping the daemon via `停止守护.bat` / `--stop` cleanly unregisters the hotkey.
+   - **Privilege note (verified on Windows 11 Build 26300 + GameViewer 4.52.0)**:
+     - `GameViewer.exe` can be force-killed under standard user privileges.
+     - `GameViewerServer.exe`, `GameViewerHealthd.exe`, and `GameViewerService.exe` run elevated/SYSTEM (`ERROR_ACCESS_DENIED` without admin rights). Even so, `LockWorkStation()` **always succeeds immediately** under standard privileges and blocks desktop control behind your Windows PIN. To force-terminate `GameViewerServer.exe` / `GameViewerHealthd.exe` as well, run `紧急断开.bat` (or the daemon) **as Administrator**.
+
 ## How It Works
 
 ```mermaid
@@ -298,7 +312,10 @@ stateDiagram-v2
 | *(no args)* | Win / macOS | Start the guard daemon |
 | `--diag` | Win / macOS | Real-time log deltas + GameViewer windows (Win) / sanitized network summary (macOS) |
 | `--test` | Win / macOS | Immediately trigger the OS lock screen once |
-| `--stop` | Win / macOS | Gracefully stop the running daemon via `.stop_signal` within 1s |
+| `--panic` | Windows | Immediately force-kill UU Remote and lock Windows (keeps Wi-Fi on) |
+| `--hotkey "ctrl+alt+x"` | Windows | Custom emergency global hotkey (default: `ctrl+alt+shift+x`) |
+| `--no-hotkey` | Windows | Disable the global emergency hotkey (auto-lock still runs) |
+| `--stop` | Win / macOS | Gracefully stop the running daemon via `.stop_signal` within 1s (unregisters hotkey on Win) |
 | `--idle-reset 20` | Win / macOS | Custom quiet duration (seconds) before re-arming (default: `8`) |
 | `--log-dir "<path>"` | Windows | Override the `GameViewer\log\server\log` directory (or set `UU_LOG_DIR`) |
 
@@ -310,6 +327,7 @@ uulock/
 ├── 启动守护.vbs                         # Windows silent windowless launcher (pythonw / pyw -3)
 ├── 停止守护.bat                         # Windows graceful stop helper
 ├── 检测自检.bat                         # Windows interactive diagnostic monitor
+├── 紧急断开.bat                         # Windows standalone emergency disconnect & lock fallback
 ├── uu_auto_lock_mac.py                 # macOS detector, state machine, and SACLockScreenImmediate trigger
 ├── com.uuremote.autolock.plist.example # macOS LaunchAgent template (placeholder paths)
 ├── 紧急断开UU远程.shortcut             # macOS emergency disconnect & lock shortcut (signed, keeps Wi-Fi on)

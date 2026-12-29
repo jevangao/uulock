@@ -270,6 +270,20 @@ pkill -9 UURemote 2>/dev/null || true
 
    按 `Win + R` 输入 `shell:startup` 回车，把 **`启动守护.vbs`** 的快捷方式放进去即可。
 
+6. **紧急一键断开并锁屏（内置全局热键，不断网）**
+
+   守护运行期间，在任意窗口按下 **`Ctrl + Alt + Shift + X`**，即可立刻尝试强退 UU远程 并触发 **`Win + L`** 系统锁屏（**不断 Wi-Fi / 网卡**，不影响下载或通话）。
+
+   - **自定义 / 禁用 / 单次触发**：
+     - 自定义组合键：`python uu_auto_lock.py --hotkey "ctrl+alt+x"`
+     - 仅保留自动锁屏、禁用热键：`python uu_auto_lock.py --no-hotkey`
+     - 命令行立即执行一次：`python uu_auto_lock.py --panic`
+   - **独立兜底脚本（守护没开也能用）**：直接双击 **`紧急断开.bat`**（也可绑定桌面快捷方式）。
+   - **热键冲突与注销**：若组合键已被其他软件占用，日志会打印告警但**不影响**自动锁屏守护正常运行；运行 `停止守护.bat` / `--stop` 退出时会自动彻底注销热键。
+   - **权限说明（实测 Windows 11 Build 26300 + GameViewer 4.52.0）**：
+     - `GameViewer.exe` 在普通权限下可直接强退；
+     - `GameViewerServer.exe`、`GameViewerHealthd.exe`、`GameViewerService.exe` 以高权限/SYSTEM 运行，普通权限 `taskkill` 会提示拒绝访问。但 **`LockWorkStation()` 在普通权限下始终 100% 毫秒级生效**，可立即锁回 Windows PIN 界面阻止对方继续操控。如需同时强退 `GameViewerServer.exe` / `GameViewerHealthd.exe`，可右键**以管理员身份运行** `紧急断开.bat`（或守护脚本）。
+
 ## 工作原理
 
 ```mermaid
@@ -298,7 +312,10 @@ stateDiagram-v2
 | *无参数* | Win / macOS | 启动守护进程 |
 | `--diag` | Win / macOS | 实时自检（进程、日志体积变化、Windows 浮窗 / macOS 脱敏网络摘要） |
 | `--test` | Win / macOS | 立即测试一次系统锁屏 |
-| `--stop` | Win / macOS | 写入 `.stop_signal` 让后台守护在 1 秒内优雅退出 |
+| `--panic` | Windows | 立即强退 UU远程 并触发系统锁屏（不断网） |
+| `--hotkey "ctrl+alt+x"` | Windows | 自定义紧急断开全局热键（默认：`ctrl+alt+shift+x`） |
+| `--no-hotkey` | Windows | 禁用紧急断开全局热键（仅保留自动锁屏） |
+| `--stop` | Win / macOS | 写入 `.stop_signal` 让后台守护在 1 秒内优雅退出（Windows 同步注销热键） |
 | `--idle-reset 20` | Win / macOS | 自定义断开后重新布防的安静秒数（默认 `8`） |
 | `--log-dir "<路径>"` | Windows | 手动指定 `GameViewer\log\server\log` 目录（亦支持环境变量 `UU_LOG_DIR`） |
 
@@ -310,6 +327,7 @@ uulock/
 ├── 启动守护.vbs                         # Windows 无黑框静默启动（兼容 pythonw / pyw -3）
 ├── 停止守护.bat                         # Windows 优雅停止脚本
 ├── 检测自检.bat                         # Windows 实时信号自检工具
+├── 紧急断开.bat                         # Windows 独立紧急断开并锁屏兜底脚本
 ├── uu_auto_lock_mac.py                 # macOS 核心检测、状态机与 SACLockScreenImmediate 调用
 ├── com.uuremote.autolock.plist.example # macOS LaunchAgent 开机自启模板（占位路径）
 ├── 紧急断开UU远程.shortcut             # macOS 紧急断开并锁屏快捷指令（Apple 签名，不断 Wi-Fi）

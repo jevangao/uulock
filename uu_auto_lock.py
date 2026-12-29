@@ -1,14 +1,18 @@
 # -*- coding: utf-8 -*-
 """
 UU远程（GameViewer）被控自动触发 Windows 系统锁屏（Win+L）
+并支持全局快捷键（默认 Ctrl+Alt+Shift+X）一键紧急断开 UU远程 并锁屏（不断网）。
 零第三方依赖，仅使用 Python 标准库 + Windows API。
 
 用法：
-  python uu_auto_lock.py                    # 启动后台守护
-  python uu_auto_lock.py --log-dir <路径>   # 手动指定 server 日志目录
-  python uu_auto_lock.py --diag             # 实时自检（查看日志变化与浮窗）
-  python uu_auto_lock.py --test             # 立即测试一次 Windows 系统锁屏
-  python uu_auto_lock.py --stop             # 停止后台守护
+  python uu_auto_lock.py                         # 启动后台守护（含全局热键）
+  python uu_auto_lock.py --hotkey "ctrl+alt+x"   # 自定义紧急断开全局热键
+  python uu_auto_lock.py --no-hotkey             # 仅自动锁屏，不注册全局热键
+  python uu_auto_lock.py --panic                 # 立即强退 UU远程 并锁屏
+  python uu_auto_lock.py --log-dir <路径>        # 手动指定 server 日志目录
+  python uu_auto_lock.py --diag                  # 实时自检（查看日志变化与浮窗）
+  python uu_auto_lock.py --test                  # 立即测试一次 Windows 系统锁屏
+  python uu_auto_lock.py --stop                  # 停止后台守护（同时注销全局热键）
 """
 
 from __future__ import annotations
@@ -19,10 +23,12 @@ from ctypes import wintypes
 import datetime
 import glob
 import os
+import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Callable, Dict, List, Optional, Set, Tuple
 
 if sys.platform == "win32":
     import winreg
@@ -33,11 +39,22 @@ LOG_PATH = APP_DIR / "uu_auto_lock.log"
 MUTEX_NAME = "Global\\UURemoteAutoSystemLock_SingleInstance_v1"
 
 # 可按需调整的参数
-LOG_DIR = ""              # 留空自动探测（支持环境变量 UU_LOG_DIR 或 --log-dir 参数）
-POLL_INTERVAL_SEC = 0.5   # 检测间隔（秒）
-IDLE_RESET_SEC = 8        # 断开后连续安静多少秒重新布防
-MIN_LOG_DELTA_BYTES = 1   # 日志至少增长多少字节才算有活动
-STARTUP_GRACE_SEC = 3.0   # 启动宽限期，避免刚启动就误触发
+LOG_DIR = ""                  # 留空自动探测（支持环境变量 UU_LOG_DIR 或 --log-dir 参数）
+POLL_INTERVAL_SEC = 0.5       # 检测间隔（秒）
+IDLE_RESET_SEC = 8            # 断开后连续安静多少秒重新布防
+MIN_LOG_DELTA_BYTES = 1       # 日志至少增长多少字节才算有活动
+STARTUP_GRACE_SEC = 3.0       # 启动宽限期，避免刚启动就误触发
+DEFAULT_HOTKEY = "ctrl+alt+shift+x"
+PANIC_TIMEOUT_SEC = 1.5       # taskkill 超时上限（保证 LockWorkStation 永远快速执行）
+PANIC_COOLDOWN_SEC = 3.0      # 紧急断开后短暂屏蔽残留尾写
+
+# 紧急断开目标进程（实测 GameViewer 4.52.0：GameViewer.exe 普通权限可杀；
+# GameViewerServer.exe / GameViewerHealthd.exe 需管理员权限，但 LockWorkStation 普通权限始终 100% 生效）
+PANIC_PROCESS_NAMES = (
+    "GameViewerServer.exe",
+    "GameViewerHealthd.exe",
+    "GameViewer.exe",
+)
 
 DEFAULT_LOG_CANDIDATES = [
     r"C:\Program Files\Netease\GameViewer\log\server\log",
@@ -60,10 +77,59 @@ CONTROLLED_KEYWORDS = [
 
 IGNORED_WINDOW_TITLES = {"uu远程", "网易uu远程", "gameviewer", "uuremote"}
 
+# Win32 热键与消息常量
+MOD_ALT = 0x0001
+MOD_CONTROL = 0x0002
+MOD_SHIFT = 0x0004
+MOD_WIN = 0x0008
+MOD_NOREPEAT = 0x4000
+WM_HOTKEY = 0x0312
+WM_QUIT = 0x0012
+PM_NOREMOVE = 0x0000
+HOTKEY_ID = 0x554C  # 'UL'
+CREATE_NO_WINDOW = 0x08000000
+
+_MODIFIER_MAP = {
+    "ctrl": (MOD_CONTROL, "Ctrl"),
+    "control": (MOD_CONTROL, "Ctrl"),
+    "alt": (MOD_ALT, "Alt"),
+    "option": (MOD_ALT, "Alt"),
+    "shift": (MOD_SHIFT, "Shift"),
+    "win": (MOD_WIN, "Win"),
+    "super": (MOD_WIN, "Win"),
+    "meta": (MOD_WIN, "Win"),
+}
+
+_NAMED_VK_MAP = {
+    "esc": (0x1B, "Esc"),
+    "escape": (0x1B, "Esc"),
+    "space": (0x20, "Space"),
+    "pause": (0x13, "Pause"),
+    "insert": (0x2D, "Insert"),
+    "ins": (0x2D, "Insert"),
+    "delete": (0x2E, "Delete"),
+    "del": (0x2E, "Delete"),
+    "home": (0x24, "Home"),
+    "end": (0x23, "End"),
+    "pgup": (0x21, "PgUp"),
+    "pageup": (0x21, "PgUp"),
+    "pgdn": (0x22, "PgDn"),
+    "pagedown": (0x22, "PgDn"),
+}
+
 
 # ---------------------------------------------------------------------------
 # Win32 API
 # ---------------------------------------------------------------------------
+
+def is_admin() -> bool:
+    if sys.platform != "win32":
+        return False
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
 
 def lock_windows() -> bool:
     if sys.platform != "win32":
@@ -186,6 +252,199 @@ def get_visible_windows_for_pids(pid_map: Dict[int, str]) -> List[Tuple[int, str
 
     u32.EnumWindows(cb_type(callback), 0)
     return found
+
+
+# ---------------------------------------------------------------------------
+# 紧急一键断开并锁屏（不断网） + Win32 全局热键
+# ---------------------------------------------------------------------------
+
+def parse_hotkey(spec: str) -> Tuple[int, int, str]:
+    """解析形如 'ctrl+alt+shift+x' 的组合键，返回 (modifiers, vk_code, display_name)。"""
+    raw = (spec or "").strip()
+    if not raw:
+        raise ValueError("热键不能为空")
+    parts = [p.strip().lower() for p in raw.replace(" ", "+").split("+") if p.strip()]
+    if len(parts) < 2:
+        raise ValueError(f"热键必须包含至少一个修饰键和一个主键: {spec}")
+
+    modifiers = 0
+    mod_labels: List[str] = []
+    vk: Optional[int] = None
+    key_label = ""
+
+    for part in parts:
+        if part in _MODIFIER_MAP:
+            flag, label = _MODIFIER_MAP[part]
+            if not (modifiers & flag):
+                modifiers |= flag
+                mod_labels.append(label)
+        else:
+            if vk is not None:
+                raise ValueError(f"热键不能包含多个主键: {spec}")
+            if len(part) == 1 and ("a" <= part <= "z" or "0" <= part <= "9"):
+                vk = ord(part.upper())
+                key_label = part.upper()
+            elif part.startswith("f") and part[1:].isdigit():
+                num = int(part[1:])
+                if not (1 <= num <= 24):
+                    raise ValueError(f"不支持的功能键: {part}")
+                vk = 0x70 + (num - 1)  # VK_F1 = 0x70
+                key_label = f"F{num}"
+            elif part in _NAMED_VK_MAP:
+                vk, key_label = _NAMED_VK_MAP[part]
+            else:
+                raise ValueError(f"不支持的按键: {part}")
+
+    if modifiers == 0 or vk is None:
+        raise ValueError(f"无效热键格式: {spec}")
+    if modifiers == MOD_WIN and vk == ord("L"):
+        raise ValueError("Win+L 为 Windows 系统保留快捷键，请换用其他组合（如 ctrl+alt+shift+x）")
+
+    # 统一修饰键展示顺序
+    ordered = [lbl for lbl in ("Ctrl", "Alt", "Shift", "Win") if lbl in mod_labels]
+    display = "+".join(ordered + [key_label])
+    return modifiers, vk, display
+
+
+def emergency_disconnect_and_lock(source: str = "manual") -> Tuple[bool, int, str]:
+    """
+    强退 UU远程 进程并立即触发 Windows 系统锁屏（不断网）。
+    无论 taskkill 是否成功或是否遇到权限拒绝，finally 块均保证调用 LockWorkStation()。
+    返回 (locked_ok, elapsed_ms, summary)。
+    """
+    t0 = time.monotonic()
+    kill_summary = ""
+    locked = False
+    elevated = is_admin()
+    try:
+        if sys.platform == "win32":
+            cmd = ["taskkill", "/F"]
+            for name in PANIC_PROCESS_NAMES:
+                cmd.extend(["/IM", name])
+            try:
+                proc = subprocess.run(
+                    cmd,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    timeout=PANIC_TIMEOUT_SEC,
+                    creationflags=CREATE_NO_WINDOW,
+                )
+                out_text = (proc.stdout or b"").decode("mbcs", errors="replace").strip()
+                err_text = (proc.stderr or b"").decode("mbcs", errors="replace").strip()
+                rc = proc.returncode
+                if rc == 0:
+                    kill_summary = "已强退目标进程"
+                else:
+                    compact_err = " | ".join(
+                        line.strip() for line in err_text.splitlines() if line.strip()
+                    )
+                    compact_out = " | ".join(
+                        line.strip() for line in out_text.splitlines() if line.strip()
+                    )
+                    detail = " ; ".join(x for x in (compact_out, compact_err) if x)
+                    if not elevated and ("拒绝访问" in detail or "access is denied" in detail.lower()):
+                        kill_summary = f"部分高权限进程需管理员权限才能强退(rc={rc})，已直接锁屏拦住操控"
+                    else:
+                        kill_summary = f"taskkill rc={rc}" + (f": {detail[:180]}" if detail else "")
+            except subprocess.TimeoutExpired:
+                kill_summary = f"taskkill 超时({PANIC_TIMEOUT_SEC}s)，已跳过并立即锁屏"
+            except Exception as exc:
+                kill_summary = f"taskkill 异常: {exc}"
+    finally:
+        locked = lock_windows()
+
+    elapsed_ms = int((time.monotonic() - t0) * 1000)
+    log_event(
+        f"紧急断开[{source}] -> 锁屏={locked} | 耗时={elapsed_ms}ms | "
+        f"管理员={elevated} | {kill_summary}"
+    )
+    return locked, elapsed_ms, kill_summary
+
+
+class GlobalHotkeyThread:
+    """独立 Win32 消息循环线程：RegisterHotKey + GetMessageW，支持退出时彻底注销热键。"""
+
+    def __init__(self, hotkey_spec: str, on_trigger: Callable[[], None]) -> None:
+        self.modifiers, self.vk, self.display_name = parse_hotkey(hotkey_spec)
+        self.on_trigger = on_trigger
+        self.registered = False
+        self.error_code = 0
+        self.thread_id = 0
+        self._ready = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+
+    def start(self, wait_timeout: float = 2.0) -> bool:
+        if sys.platform != "win32":
+            return False
+        self._thread = threading.Thread(target=self._run, name="uulock-hotkey", daemon=True)
+        self._thread.start()
+        self._ready.wait(timeout=wait_timeout)
+        return self.registered
+
+    def _run(self) -> None:
+        u32 = ctypes.windll.user32
+        k32 = ctypes.windll.kernel32
+
+        u32.RegisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int, wintypes.UINT, wintypes.UINT]
+        u32.RegisterHotKey.restype = wintypes.BOOL
+        u32.UnregisterHotKey.argtypes = [wintypes.HWND, ctypes.c_int]
+        u32.UnregisterHotKey.restype = wintypes.BOOL
+        u32.PeekMessageW.argtypes = [
+            ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT, wintypes.UINT
+        ]
+        u32.PeekMessageW.restype = wintypes.BOOL
+        u32.GetMessageW.argtypes = [
+            ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT
+        ]
+        u32.GetMessageW.restype = ctypes.c_int
+        k32.GetCurrentThreadId.restype = wintypes.DWORD
+
+        self.thread_id = int(k32.GetCurrentThreadId())
+        msg = wintypes.MSG()
+        # 确保当前线程消息队列已创建，避免 PostThreadMessageW 竞争失败
+        u32.PeekMessageW(ctypes.byref(msg), None, 0, 0, PM_NOREMOVE)
+
+        ok = bool(u32.RegisterHotKey(None, HOTKEY_ID, self.modifiers | MOD_NOREPEAT, self.vk))
+        if not ok:
+            self.error_code = int(k32.GetLastError())
+            self.registered = False
+            self._ready.set()
+            log_event(
+                f"警告: 全局热键 {self.display_name} 注册失败（可能已被其他软件占用，Win32 错误码={self.error_code}），"
+                "自动锁屏守护仍正常运行"
+            )
+            return
+
+        self.registered = True
+        self._ready.set()
+        log_event(f"全局热键已注册: {self.display_name}（紧急断开 UU远程 并锁屏，不断网）")
+
+        try:
+            while True:
+                ret = u32.GetMessageW(ctypes.byref(msg), None, 0, 0)
+                if ret <= 0:
+                    break
+                if msg.message == WM_HOTKEY and int(msg.wParam) == HOTKEY_ID:
+                    try:
+                        self.on_trigger()
+                    except Exception as exc:
+                        log_event(f"热键回调异常: {exc}")
+        finally:
+            u32.UnregisterHotKey(None, HOTKEY_ID)
+            self.registered = False
+            log_event(f"全局热键已注销: {self.display_name}")
+
+    def stop(self, timeout: float = 1.5) -> None:
+        if sys.platform != "win32" or not self._thread:
+            return
+        if self._thread.is_alive() and self.thread_id:
+            u32 = ctypes.windll.user32
+            u32.PostThreadMessageW.argtypes = [
+                wintypes.DWORD, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM
+            ]
+            u32.PostThreadMessageW.restype = wintypes.BOOL
+            u32.PostThreadMessageW(self.thread_id, WM_QUIT, 0, 0)
+            self._thread.join(timeout=timeout)
 
 
 # ---------------------------------------------------------------------------
@@ -416,7 +675,12 @@ class UURemoteDetector:
 # 主循环与辅助模式
 # ---------------------------------------------------------------------------
 
-def run_daemon(log_dir_override: str = "", idle_reset_sec: int = IDLE_RESET_SEC) -> None:
+def run_daemon(
+    log_dir_override: str = "",
+    idle_reset_sec: int = IDLE_RESET_SEC,
+    enable_hotkey: bool = True,
+    hotkey_spec: str = DEFAULT_HOTKEY,
+) -> None:
     mutex = acquire_single_instance_mutex()
     if mutex is None:
         log_event("已有守护实例在运行，跳过重复启动")
@@ -432,45 +696,82 @@ def run_daemon(log_dir_override: str = "", idle_reset_sec: int = IDLE_RESET_SEC)
     detector = UURemoteDetector(log_dir)
     detector.reset_baseline()
 
+    panic_event = threading.Event()
+    hotkey_thread: Optional[GlobalHotkeyThread] = None
+
+    if enable_hotkey:
+        try:
+            def _on_hotkey() -> None:
+                emergency_disconnect_and_lock(source=f"hotkey {hotkey_spec}")
+                panic_event.set()
+
+            hotkey_thread = GlobalHotkeyThread(hotkey_spec, _on_hotkey)
+            hotkey_thread.start()
+        except ValueError as exc:
+            log_event(f"警告: 热键参数无效 ({exc})，已跳过全局热键，自动锁屏守护继续运行")
+            hotkey_thread = None
+
     armed = True
     last_activity_ts = 0.0
+    panic_cooldown_until = 0.0
     grace_until = time.time() + STARTUP_GRACE_SEC
 
-    log_event(f"守护启动 | 日志目录={log_dir} | 空闲重置={idle_reset_sec}s")
+    hk_desc = (
+        hotkey_thread.display_name
+        if (hotkey_thread and hotkey_thread.registered)
+        else "未启用/注册失败"
+    )
+    log_event(
+        f"守护启动 | 日志目录={log_dir} | 空闲重置={idle_reset_sec}s | 紧急热键={hk_desc}"
+    )
 
-    while True:
-        if STOP_FILE.exists():
+    try:
+        while True:
+            if STOP_FILE.exists():
+                try:
+                    STOP_FILE.unlink()
+                except Exception:
+                    pass
+                log_event("收到停止信号，守护退出")
+                return
+
+            if panic_event.is_set():
+                panic_event.clear()
+                now = time.time()
+                panic_cooldown_until = now + PANIC_COOLDOWN_SEC
+                detector.reset_baseline()
+                armed = False
+                last_activity_ts = now
+
             try:
-                STOP_FILE.unlink()
-            except Exception:
-                pass
-            log_event("收到停止信号，守护退出")
-            return
+                triggered, alive, reasons = detector.poll()
+                now = time.time()
 
-        try:
-            triggered, alive, reasons = detector.poll()
-            now = time.time()
+                if now >= grace_until and now >= panic_cooldown_until:
+                    if armed:
+                        if triggered:
+                            if not is_desktop_locked():
+                                ok = lock_windows()
+                                log_event(f"检测到被控 -> 已触发系统锁屏({ok}): {' | '.join(reasons)}")
+                            else:
+                                log_event(f"检测到被控 -> 当前已是系统锁屏状态: {' | '.join(reasons)}")
+                            armed = False
+                            last_activity_ts = now
+                    else:
+                        if alive:
+                            last_activity_ts = now
+                        elif now - last_activity_ts >= idle_reset_sec:
+                            armed = True
+                            log_event(f"连续 {idle_reset_sec}s 无远控活动，已重新布防")
+            except Exception as exc:
+                log_event(f"轮询异常: {exc}")
 
-            if now >= grace_until:
-                if armed:
-                    if triggered:
-                        if not is_desktop_locked():
-                            ok = lock_windows()
-                            log_event(f"检测到被控 -> 已触发系统锁屏({ok}): {' | '.join(reasons)}")
-                        else:
-                            log_event(f"检测到被控 -> 当前已是系统锁屏状态: {' | '.join(reasons)}")
-                        armed = False
-                        last_activity_ts = now
-                else:
-                    if alive:
-                        last_activity_ts = now
-                    elif now - last_activity_ts >= idle_reset_sec:
-                        armed = True
-                        log_event(f"连续 {idle_reset_sec}s 无远控活动，已重新布防")
-        except Exception as exc:
-            log_event(f"轮询异常: {exc}")
-
-        time.sleep(POLL_INTERVAL_SEC)
+            time.sleep(POLL_INTERVAL_SEC)
+    except KeyboardInterrupt:
+        log_event("收到中断信号，守护退出")
+    finally:
+        if hotkey_thread is not None:
+            hotkey_thread.stop()
 
 
 def run_diag(log_dir_override: str = "") -> None:
@@ -479,6 +780,7 @@ def run_diag(log_dir_override: str = "") -> None:
     det.reset_baseline()
     print("=== UU远程 被控自动锁屏 - 自检模式 ===")
     print(f"日志目录: {log_dir} (存在: {os.path.isdir(log_dir)})")
+    print(f"当前管理员权限: {is_admin()}")
     print(
         f"基线文件数: connection={len(det._conn_sizes)}, "
         f"audio={len(det._audio_sizes)}, streamer={len(det._stream_sizes)}"
@@ -505,20 +807,31 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="UU远程被控自动触发 Windows 系统锁屏（Win+L）")
     parser.add_argument("--diag", action="store_true", help="实时自检模式")
     parser.add_argument("--test", action="store_true", help="立即测试一次系统锁屏")
-    parser.add_argument("--stop", action="store_true", help="停止正在运行的守护进程")
+    parser.add_argument("--panic", action="store_true", help="立即紧急强退 UU远程 并锁屏（不断网）")
+    parser.add_argument("--hotkey", default=DEFAULT_HOTKEY, help=f"紧急断开全局热键（默认: {DEFAULT_HOTKEY}）")
+    parser.add_argument("--no-hotkey", action="store_true", help="禁用紧急断开全局热键")
+    parser.add_argument("--stop", action="store_true", help="停止正在运行的守护进程并注销热键")
     parser.add_argument("--log-dir", default="", help="手动指定 UU远程 server 日志目录")
     parser.add_argument("--idle-reset", type=int, default=IDLE_RESET_SEC, help="断开后重新布防的安静秒数")
     args = parser.parse_args()
 
     if args.stop:
         STOP_FILE.write_text("stop", encoding="utf-8")
-        print("已发送停止信号，守护进程将在 1 秒内退出。")
+        print("已发送停止信号，守护进程将在 1 秒内退出并注销热键。")
+    elif args.panic:
+        locked, elapsed_ms, summary = emergency_disconnect_and_lock(source="cli --panic")
+        print(f"已执行紧急断开并锁屏: locked={locked}, elapsed={elapsed_ms}ms, {summary}")
     elif args.diag:
         run_diag(args.log_dir)
     elif args.test:
         lock_windows()
     else:
-        run_daemon(args.log_dir, max(3, args.idle_reset))
+        run_daemon(
+            log_dir_override=args.log_dir,
+            idle_reset_sec=max(3, args.idle_reset),
+            enable_hotkey=not args.no_hotkey,
+            hotkey_spec=args.hotkey,
+        )
 
 
 if __name__ == "__main__":
