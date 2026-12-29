@@ -21,9 +21,14 @@
 
 When you share a **NetEase UU Remote (GameViewer)** account with others—family, teammates, or friends—any logged-in device can connect directly to your computer without a secondary prompt. Leaving the desktop unlocked exposes your files and sessions; locking manually every time is easy to forget.
 
-**uulock** solves this in the simplest, safest way possible: keep your machine unlocked while you work, and the instant an incoming UU Remote session starts, **uulock** triggers the native OS lock screen:
-- **Windows**: Calls `LockWorkStation()` (same as **`Win + L`**) — requires your Windows Hello **PIN / password**.
-- **macOS**: Calls `SACLockScreenImmediate()` (same as **`Control + Command + Q`**, falls back to `pmset displaysleepnow`) — requires your macOS **login password / Touch ID**.
+**uulock** solves this in **two security tiers**—most users only need **Tier 1**:
+
+- **Tier 1 — Standard (Default, Recommended for most users): Auto System Lock**  
+  Keep your machine unlocked while you work. The instant an incoming UU Remote session starts, **uulock** triggers the native OS lock screen without killing UU Remote:
+  - **Windows**: Calls `LockWorkStation()` (same as **`Win + L`**) — requires your Windows Hello **PIN / password**.
+  - **macOS**: Calls `SACLockScreenImmediate()` (same as **`Control + Command + Q`**, falls back to `pmset displaysleepnow`) — requires your macOS **login password / Touch ID**.
+- **Tier 2 — High Security (Optional, Advanced): Force-Quit UU Remote + System Lock**  
+  For users who need stricter protection (e.g., someone keeps interfering with your mouse after you unlock the desktop), **uulock** also provides an optional **emergency disconnect & lock** shortcut / fallback script (`Ctrl + Alt + Shift + X` + `紧急断开.bat` on Windows; `⌃ ⌥ ⌘ X` + `紧急断开UU远程.shortcut` on macOS) that **force-quits UU Remote** and immediately locks the screen (without turning off Wi-Fi). If you don't need force-quit, Tier 1 alone is enough.
 
 | Approach | Bypassable with shortcuts / Task Manager? | Works with Shared Account? | Effort |
 | --- | :---: | :---: | :---: |
@@ -214,7 +219,9 @@ launchctl print gui/$(id -u)/com.uuremote.autolock | head -n 20
 
   > Run `bootstrap` again whenever you want to re-enable it.
 
-#### 8. Emergency Disconnect & Lock Shortcut (Recommended)
+#### 8. [Tier 2 · Optional] Emergency Disconnect & Lock Shortcut
+
+> **Security Tier 2 (Optional):** Most users only need **Tier 1 (auto system lock)** above—you do **not** need to force-quit UU Remote. Only set this up if you want stricter protection against mouse interference after unlocking.
 
 If your desktop is already unlocked and someone is interfering with your mouse so you can't click "End Control", import the included Apple-signed shortcut **`紧急断开UU远程.shortcut`** (does **not** turn off Wi-Fi, so downloads/calls keep running):
 
@@ -270,7 +277,9 @@ Press **`⌃ ⌥ ⌘ X`** anytime to immediately kill UU Remote and drop straigh
 
    Press `Win + R`, enter `shell:startup`, and place a shortcut to **`启动守护.vbs`** inside that folder.
 
-6. **Emergency Disconnect & Lock Shortcut (Built-in, keeps Wi-Fi on)**
+6. **[Tier 2 · Optional] Emergency Disconnect & Lock Shortcut (keeps Wi-Fi on)**
+
+   > **Security Tier 2 (Optional):** Most users only need **Tier 1 (auto system lock)**—no force-quit required. Use this only if you want stricter protection (e.g., kicking someone off if they grab your mouse after unlocking). If you play games or prefer not to register a global hotkey, launch with `--no-hotkey`.
 
    While the daemon is running, press **`Ctrl + Alt + Shift + X`** from any window to immediately attempt closing UU Remote and trigger **`Win + L`** (does **not** turn off Wi-Fi or disrupt downloads/calls).
 
