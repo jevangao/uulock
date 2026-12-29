@@ -1,77 +1,190 @@
-# uu-remote-auto-lock
+<div align="center">
 
-检测到网易 **UU远程（GameViewer）** 有新的远程控制连入时，自动触发 **Windows 系统锁屏（`Win + L`）**——使用你自己的 Windows 数字 PIN / 密码解锁，系统级安全，不可绕过。
+# uulock
 
-> 适用于多人共用同一个 UU远程 账号、平时不想手动锁屏，但希望别人连进来时必须先输入 Windows PIN 才能操作电脑的场景。
+**Auto-lock Windows (`Win + L`) the moment someone connects via NetEase UU Remote (GameViewer).**
 
-## 特点
+**检测到网易 UU远程（GameViewer）被控连入时，自动触发 Windows 系统锁屏（`Win + L`）。**
 
-- **系统级锁屏**：直接调用 `LockWorkStation()`（等效 `Win + L`），不是普通遮罩弹窗，无法用 `Alt+Tab` / 任务管理器绕过。
-- **零第三方依赖**：仅使用 Python 3 标准库 + Windows Win32 API，无需管理员权限。
-- **无需解密日志**：仅通过 `os.stat()` 监测日志体积增长和被控浮窗状态，不读取任何账号或隐私内容。
-- **自动定位安装目录**：按顺序通过运行中进程路径、注册表 Uninstall 信息及常见盘符自动发现 `GameViewer\log\server\log`（也支持 `--log-dir` 或 `UU_LOG_DIR` 手动指定）。
-- **单次会话不打扰**：解锁后本次会话期间保持放行，断开并安静 `8` 秒后自动重新布防。
-- **静默后台运行**：双击 `.vbs` 即可无黑框启动，单实例互斥防重复启动。
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6.svg)](#requirements)
+[![Python](https://img.shields.io/badge/Python-3.8%2B-3776AB.svg)](#requirements)
+[![Dependencies](https://img.shields.io/badge/Dependencies-Zero-2EA44F.svg)](#highlights)
 
-## 环境要求
+[English](./README.md) · [简体中文](./README.zh-CN.md)
 
-- Windows 10 / 11
-- Python 3.8+（安装时勾选 `Add Python to PATH`）
-- 网易 UU远程（GameViewer）
+</div>
 
-## 快速开始
+---
 
-1. 在 Windows **设置 → 账户 → 登录选项** 中设置好数字 **PIN 码**。
-2. 在 Windows **电源选项** 中将“睡眠”设为 **从不**（允许关闭显示器）。
-3. 先用手机/另一台电脑测试一次：锁屏（`Win + L`）状态下，确认 UU远程 能正常连上并输入 Windows PIN 解锁。
-4. 下载本项目到本地目录：
-   - 双击 **`检测自检.bat`**，用另一台设备通过 UU远程 连一次电脑，确认看到 `TRIGGER(将触发系统锁屏)`（按 `Ctrl+C` 退出）。
-   - 双击 **`启动守护.vbs`**，即可在后台静默运行。
-   - 不想使用时，双击 **`停止守护.bat`** 即可优雅退出。
+## Why uulock?
 
-### 开机自启（可选）
+When you share a **NetEase UU Remote (GameViewer)** account with others—family, teammates, or friends—any logged-in device can connect directly to your PC without a secondary prompt. Leaving the desktop unlocked exposes your files and sessions; locking manually every time is easy to forget.
 
-按 `Win + R` 输入 `shell:startup` 回车，把 **`启动守护.vbs`** 的快捷方式放进打开的文件夹即可。
+**uulock** solves this in the simplest, safest way possible: keep your PC unlocked while you work, and the instant an incoming UU Remote session starts, **uulock** calls Windows' native `LockWorkStation()` API—requiring your own Windows Hello **PIN / password** before anyone can touch the desktop.
 
-## 命令行参数
+| Approach | Bypassable with `Alt+Tab` / Task Manager? | Works with Shared Account? | Effort |
+| --- | :---: | :---: | :---: |
+| **uulock (System `Win + L`)** | **No (OS-level)** | **Yes** | **Automatic** |
+| Custom fullscreen PIN overlay | Yes | Yes | Automatic |
+| UU Remote client security lock | Doesn't block remote access | No | Manual |
+| Manual `Win + L` | No | Yes | Easy to forget |
 
-```bash
-python uu_auto_lock.py                     # 启动后台守护
-python uu_auto_lock.py --diag              # 实时自检模式
-python uu_auto_lock.py --test              # 立即测试一次系统锁屏
-python uu_auto_lock.py --stop              # 停止后台守护
-python uu_auto_lock.py --log-dir "路径"     # 手动指定 GameViewer\log\server\log
-python uu_auto_lock.py --idle-reset 20     # 自定义断开后重新布防的安静秒数（默认 8s）
+## Highlights
+
+- **True OS-level protection** — Calls Windows `LockWorkStation()`, not a fake overlay. Nobody can bypass the lock screen with shortcuts or Task Manager.
+- **Zero dependencies** — A single Python file using only the standard library and Win32 APIs via `ctypes`. No `pip install`, no admin privileges required.
+- **Zero log decryption** — Only inspects file size growth via `os.stat()` and visible window titles. Never reads account info, tokens, or log contents.
+- **Automatic path discovery** — Locates `GameViewer\log\server\log` automatically via running process path, Windows Uninstall registry, and common drive paths (overrideable via `--log-dir` or `UU_LOG_DIR`).
+- **One lock per session** — After unlocking, the active session stays unlocked without nagging you. Re-arms automatically after `8` seconds of silence on disconnect.
+- **Silent background daemon** — Single-instance mutex prevents duplicates; starts windowless via `启动守护.vbs`.
+- **Transparent & auditable** — Distributed as plain source rather than a PyInstaller `.exe`, keeping it tiny and free of antivirus false positives.
+
+## Install with an AI Agent
+
+Copy and paste the prompt below to any local coding agent (Antigravity, Claude Code, Codex, Cursor, etc.):
+
+```text
+Please install and verify uulock (https://github.com/jevangao/uulock) on my Windows machine:
+
+1. Check that Python 3.8+ (`python` / `pythonw`, or `py -3`) and `git` are installed.
+2. Clone https://github.com/jevangao/uulock.git to a clean local folder (e.g., `%USERPROFILE%\uulock`). Do not install any pip packages — it has zero dependencies.
+3. Run `python uu_auto_lock.py --diag` briefly (or inspect `auto_detect_log_dir()`) to verify it finds my UU Remote (`GameViewer\log\server\log`) directory. If it doesn't, help me locate the folder and configure `--log-dir` or the `UU_LOG_DIR` environment variable.
+4. Remind me to confirm:
+   - Windows Hello numeric PIN is set (Settings -> Accounts -> Sign-in options).
+   - Sleep is set to "Never" in Windows Power settings (turning off the display is fine).
+   - Remote unlocking works over UU Remote after pressing Win+L.
+5. Ask me before starting `启动守护.vbs` in the background or adding its shortcut to `shell:startup`.
 ```
 
-## 工作原理
+## Quick Start
 
-脚本每 `0.5s` 检查一次以下信号：
+### Requirements
 
-- **触发锁屏**：
-  - `connection_log_controlled*.slog` 文件体积增长
-  - `Nevaudiosdk*.slog` 文件体积增长
-  - `GameViewerServer.exe` / `GameViewer.exe` 出现含“被控 / 远控中 / 断开连接”等字样的浮窗
-- **会话保活**：
-  - `streamer_log_controlled*.slog` 增长仅用于标记当前远控仍活跃，防止使用途中重复锁屏
-- **自动重新布防**：
-  - 全部信号连续安静 `8` 秒（`--idle-reset` 可调）后，自动恢复布防状态
+- Windows 10 / 11
+- Python 3.8+ (with `Add Python to PATH` checked)
+- NetEase UU Remote (`GameViewer`) installed on the host PC
 
-## 常见问题
+### Setup
 
-- **退出后马上重连没有弹锁屏？**  
-  请等待至少 `8` 秒让日志完全静止后再重连。
-- **远程画面静止时被重新锁屏？**  
-  将脚本顶部的 `IDLE_RESET_SEC` 调大到 `20`～`30`（或启动时传 `--idle-reset 25`）。
-- **没有自动找到日志目录？**  
-  查看 UU远程 安装目录下的 `log\server\log`，运行 `python uu_auto_lock.py --diag --log-dir "你的路径"` 验证，或在脚本顶部填写 `LOG_DIR` / 设置环境变量 `UU_LOG_DIR`。
-- **查看运行记录**  
-  脚本会在同目录生成 `uu_auto_lock.log`（已被 `.gitignore` 忽略），记录每次启动、触发锁屏和重新布防的时间。
+1. **Prepare Windows**
+   - Set a numeric **PIN** in **Settings → Accounts → Sign-in options**.
+   - Set **Sleep** to **Never** in Power settings (turning off the monitor is fine).
+   - Verify once that after pressing `Win + L`, you can reconnect via UU Remote and enter your Windows PIN to unlock.
+   - Make sure **"Auto-unlock remote PC" (自动解锁被控端)** is disabled (or gated by Face ID / fingerprint) on shared controller devices.
 
-## 免责声明
+2. **Download uulock**
 
-本工具仅调用 Windows 原生 `LockWorkStation()` 接口用于保护本机隐私，不会修改 UU远程 的任何文件或网络行为，也不收集、上传任何数据。由于 UU远程 版本更新可能调整日志文件名或浮窗标题，如遇不触发请先运行 `检测自检.bat` 排查并提交 Issue。
+   ```powershell
+   git clone https://github.com/jevangao/uulock.git
+   cd uulock
+   ```
+
+   Or download the ZIP from the GitHub repository page and extract it.
+
+3. **Verify detection signals**
+
+   Double-click **`检测自检.bat`** (or run `python uu_auto_lock.py --diag`), then connect once from another device via UU Remote. Confirm you see:
+
+   ```text
+   [HH:MM:SS] TRIGGER(将触发系统锁屏) -> connection_log_controlled_....slog (+XXXXB)
+   ```
+
+   Press `Ctrl + C` to exit self-check.
+
+4. **Start silently in the background**
+
+   Double-click **`启动守护.vbs`** (runs windowless via `pythonw.exe`).
+
+   To stop the daemon, double-click **`停止守护.bat`**.
+
+5. **Optional: Run at startup**
+
+   Press `Win + R`, enter `shell:startup`, and place a shortcut to **`启动守护.vbs`** inside that folder.
+
+## How It Works
+
+```mermaid
+stateDiagram-v2
+    [*] --> Armed: Start daemon (3s grace period)
+    Armed --> Active: Trigger signal detected -> LockWorkStation()
+    Active --> Active: Keepalive signal (session still running)
+    Active --> Armed: Quiet for idle_reset_sec (default 8s)
+```
+
+Every `0.5s`, **uulock** checks two lightweight signal groups:
+
+- **Trigger signals** (locks the PC when `Armed`):
+  - Growth in `connection_log_controlled*.slog`
+  - Growth in `Nevaudiosdk*.slog`
+  - Visible window owned by `GameViewerServer.exe` / `GameViewer.exe` matching controlled-state keywords
+- **Keepalive signal** (keeps the current session from re-locking):
+  - Growth in `streamer_log_controlled*.slog`
+
+Rotated archive logs (e.g. `*.1.slog`, `*.2.slog`) are automatically skipped. If `GameViewerServer.exe` restarts, newly created log files won't cause a false trigger.
+
+## CLI Reference
+
+| Command | Description |
+| --- | --- |
+| `python uu_auto_lock.py` | Start the background guard daemon |
+| `python uu_auto_lock.py --diag` | Print real-time log deltas and GameViewer windows |
+| `python uu_auto_lock.py --test` | Immediately trigger Windows lock screen once |
+| `python uu_auto_lock.py --stop` | Gracefully stop the running daemon |
+| `python uu_auto_lock.py --log-dir "<path>"` | Override the `GameViewer\log\server\log` directory |
+| `python uu_auto_lock.py --idle-reset 20` | Custom quiet duration (seconds) before re-arming (default: `8`) |
+
+You can also set the environment variable `UU_LOG_DIR` instead of passing `--log-dir`.
+
+## Repository Structure
+
+```text
+uulock/
+├── uu_auto_lock.py     # Core detector, state machine, and Win32 lock trigger
+├── 启动守护.vbs         # Silent windowless launcher (pythonw / pyw -3)
+├── 停止守护.bat         # Graceful stop helper
+├── 检测自检.bat         # Interactive diagnostic monitor
+├── README.md           # English documentation
+├── README.zh-CN.md     # Chinese documentation
+└── LICENSE             # MIT License
+```
+
+## Privacy & Security
+
+- **No network requests** — Runs 100% offline.
+- **No credential handling** — Never touches UU Remote configs, accounts, or Windows passwords.
+- **No log reading** — Uses `os.stat()` file sizes only; never opens `.slog` contents.
+- **No admin required** — Operates entirely within standard user permissions.
+- **Local audit log** — Writes timestamps and trigger reasons only to `uu_auto_lock.log` (gitignored, auto-truncated above 1 MB).
+
+> **Note:** On shared UU Remote accounts, **uulock** prevents unauthorized desktop control once connected, but does not prevent another device on the same account from seeing your machine online or initiating file/setting actions inside the UU client. When possible, isolate your personal PC on its own UU Remote account and enable UU Remote's **client security lock**.
+
+## FAQ
+
+<details>
+<summary><b>I disconnected and immediately reconnected, and it didn't lock again.</b></summary>
+Wait at least <code>8</code> seconds after disconnecting so logs stop flushing and the daemon re-arms. Check <code>uu_auto_lock.log</code> to see the exact <code>已重新布防</code> timestamp.
+</details>
+
+<details>
+<summary><b>It re-locked while I was idle during an active remote session.</b></summary>
+Increase <code>IDLE_RESET_SEC</code> at the top of <code>uu_auto_lock.py</code> (e.g., to <code>20</code>–<code>30</code>), or start with <code>--idle-reset 25</code>.
+</details>
+
+<details>
+<summary><b>Why is there no prebuilt <code>.exe</code> release?</b></summary>
+<code>uulock</code> is a single ~380-line pure standard-library Python script. Shipping raw source keeps it transparent, auditable, and tiny—whereas PyInstaller binaries bundling <code>LockWorkStation</code> / <code>OpenProcess</code> frequently trigger antivirus false positives.
+</details>
+
+<details>
+<summary><b>It couldn't find my UU Remote log directory.</b></summary>
+Locate <code>GameViewer\log\server\log</code> under your UU Remote install path and pass <code>--log-dir "your\path"</code> (or set <code>UU_LOG_DIR</code>).
+</details>
+
+## Disclaimer
+
+This tool is an independent, unofficial utility and is not affiliated with or endorsed by NetEase. Future updates to UU Remote (`GameViewer`) may change log filenames or window titles—if detection breaks, run `检测自检.bat` and open an Issue.
 
 ## License
 
-[MIT](./LICENSE)
+Released under the [MIT License](./LICENSE).
