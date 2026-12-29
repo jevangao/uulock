@@ -289,9 +289,11 @@ pkill -9 UURemote 2>/dev/null || true
      - 命令行立即执行一次：`python uu_auto_lock.py --panic`
    - **独立兜底脚本（守护没开也能用）**：直接双击 **`紧急断开.bat`**（也可绑定桌面快捷方式）。
    - **热键冲突与注销**：若组合键已被其他软件占用，日志会打印告警但**不影响**自动锁屏守护正常运行；运行 `停止守护.bat` / `--stop` 退出时会自动彻底注销热键。
-   - **权限说明（实测 Windows 11 Build 26300 + GameViewer 4.52.0）**：
-     - `GameViewer.exe` 在普通权限下可直接强退；
-     - `GameViewerServer.exe`、`GameViewerHealthd.exe`、`GameViewerService.exe` 以高权限/SYSTEM 运行，普通权限 `taskkill` 会提示拒绝访问。但 **`LockWorkStation()` 在普通权限下始终 100% 毫秒级生效**，可立即锁回 Windows PIN 界面阻止对方继续操控。如需同时强退 `GameViewerServer.exe` / `GameViewerHealthd.exe`，可右键**以管理员身份运行** `紧急断开.bat`（或守护脚本）。
+   - **权限差异说明（实测 Windows 11 Build 26300 + GameViewer 4.52.0）**：
+     - 与 macOS 不同（macOS 上 `UURemoteServer` 为普通用户权限，可直接强杀断线），Windows 上 `GameViewerServer.exe`、`GameViewerHealthd.exe`、`GameViewerService.exe` 以高权限 / SYSTEM 运行，普通权限 `taskkill` 会返回拒绝访问。
+     - **普通权限模式（默认）**：强退 `GameViewer.exe` 界面并**立刻锁回 Windows PIN 页**——对方仍可能显示已连接但只能看到锁屏（输不对 PIN 操控不了），且你自己以后在外面还能直接重连输 PIN 回来。
+     - **管理员模式（可选，直接踢断线）**：如需连同 `GameViewerServer.exe` / `GameViewerHealthd.exe` 一并强退，可右键 **`紧急断开.bat`** → **以管理员身份运行**。（*提示：若 `GameViewerService` 未自动拉起服务端，后续需人在电脑前重开 UU远程。*）
+     - **可选：免 UAC 弹窗让快捷键直接强杀**：若想让 **`Ctrl + Alt + Shift + X`** 平时也能直接强杀 `GameViewerServer.exe` 且不弹提权框，可在 **Windows 任务计划程序** 中新建任务：勾选 **「使用最高权限运行」**，触发器选 **「登录时」**，操作运行 `pythonw.exe`，参数填 `"C:\你的目录\uulock\uu_auto_lock.py"`。
 
 ## 工作原理
 

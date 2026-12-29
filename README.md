@@ -289,9 +289,11 @@ Press **`⌃ ⌥ ⌘ X`** anytime to immediately kill UU Remote and drop straigh
      - One-shot trigger via CLI: `python uu_auto_lock.py --panic`
    - **Standalone fallback (works even if the daemon isn't running)**: Double-click **`紧急断开.bat`**.
    - **Conflict safety**: If the hotkey is already used by another app, `uulock` logs a warning and keeps the auto-lock daemon running normally. Stopping the daemon via `停止守护.bat` / `--stop` cleanly unregisters the hotkey.
-   - **Privilege note (verified on Windows 11 Build 26300 + GameViewer 4.52.0)**:
-     - `GameViewer.exe` can be force-killed under standard user privileges.
-     - `GameViewerServer.exe`, `GameViewerHealthd.exe`, and `GameViewerService.exe` run elevated/SYSTEM (`ERROR_ACCESS_DENIED` without admin rights). Even so, `LockWorkStation()` **always succeeds immediately** under standard privileges and blocks desktop control behind your Windows PIN. To force-terminate `GameViewerServer.exe` / `GameViewerHealthd.exe` as well, run `紧急断开.bat` (or the daemon) **as Administrator**.
+   - **Privilege note & macOS comparison (verified on Windows 11 Build 26300 + GameViewer 4.52.0)**:
+     - Unlike macOS (where `UURemoteServer` runs as the normal user and can be force-killed directly), Windows runs `GameViewerServer.exe`, `GameViewerHealthd.exe`, and `GameViewerService.exe` elevated/SYSTEM (`ERROR_ACCESS_DENIED` without admin rights).
+     - **Standard user mode (default)**: Force-quits `GameViewer.exe` (UI client) and **immediately locks Windows (`Win + L`)** back to your PIN screen—the remote user cannot control your desktop without your PIN, and you can still reconnect remotely later.
+     - **Admin mode (optional hard-disconnect)**: To also force-terminate `GameViewerServer.exe` / `GameViewerHealthd.exe`, right-click **`紧急断开.bat`** → **Run as administrator**. *(Note: if `GameViewerService` does not auto-restart the server, you'll need to reopen UU Remote locally to reconnect later.)*
+     - **Optional: Elevated hotkey with no UAC prompts**: If you want **`Ctrl + Alt + Shift + X`** itself to terminate `GameViewerServer.exe` without a UAC popup every time, create a **Task Scheduler** task running `pythonw.exe` with argument `"C:\path\to\uulock\uu_auto_lock.py"`, triggered **At log on**, with **Run with highest privileges** checked.
 
 ## How It Works
 
