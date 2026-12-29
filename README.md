@@ -2,13 +2,13 @@
 
 # uulock
 
-**Auto-lock Windows (`Win + L`) the moment someone connects via NetEase UU Remote (GameViewer).**
+**Auto-lock Windows (`Win + L`) or macOS (`Control + Command + Q`) the moment someone connects via NetEase UU Remote (GameViewer).**
 
-**检测到网易 UU远程（GameViewer）被控连入时，自动触发 Windows 系统锁屏（`Win + L`）。**
+**检测到网易 UU远程（GameViewer）被控连入时，自动触发系统锁屏（Windows `Win + L` / macOS `Control + Command + Q`）。**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D6.svg)](#requirements)
-[![Python](https://img.shields.io/badge/Python-3.8%2B-3776AB.svg)](#requirements)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20%7C%20macOS-0078D6.svg)](#requirements)
+[![Python](https://img.shields.io/badge/Python-3.8%2B%20(Win)%20%7C%203.9%2B%20(macOS)-3776AB.svg)](#requirements)
 [![Dependencies](https://img.shields.io/badge/Dependencies-Zero-2EA44F.svg)](#highlights)
 
 [English](./README.md) · [简体中文](./README.zh-CN.md)
@@ -19,30 +19,35 @@
 
 ## Why uulock?
 
-When you share a **NetEase UU Remote (GameViewer)** account with others—family, teammates, or friends—any logged-in device can connect directly to your PC without a secondary prompt. Leaving the desktop unlocked exposes your files and sessions; locking manually every time is easy to forget.
+When you share a **NetEase UU Remote (GameViewer)** account with others—family, teammates, or friends—any logged-in device can connect directly to your computer without a secondary prompt. Leaving the desktop unlocked exposes your files and sessions; locking manually every time is easy to forget.
 
-**uulock** solves this in the simplest, safest way possible: keep your PC unlocked while you work, and the instant an incoming UU Remote session starts, **uulock** calls Windows' native `LockWorkStation()` API—requiring your own Windows Hello **PIN / password** before anyone can touch the desktop.
+**uulock** solves this in the simplest, safest way possible: keep your machine unlocked while you work, and the instant an incoming UU Remote session starts, **uulock** triggers the native OS lock screen:
+- **Windows**: Calls `LockWorkStation()` (same as **`Win + L`**) — requires your Windows Hello **PIN / password**.
+- **macOS**: Calls `SACLockScreenImmediate()` (same as **`Control + Command + Q`**, falls back to `pmset displaysleepnow`) — requires your macOS **login password / Touch ID**.
 
-| Approach | Bypassable with `Alt+Tab` / Task Manager? | Works with Shared Account? | Effort |
+| Approach | Bypassable with shortcuts / Task Manager? | Works with Shared Account? | Effort |
 | --- | :---: | :---: | :---: |
-| **uulock (System `Win + L`)** | **No (OS-level)** | **Yes** | **Automatic** |
+| **uulock (Native OS Lock)** | **No (OS-level)** | **Yes** | **Automatic** |
 | Custom fullscreen PIN overlay | Yes | Yes | Automatic |
 | UU Remote client security lock | Doesn't block remote access | No | Manual |
-| Manual `Win + L` | No | Yes | Easy to forget |
+| Manual lock | No | Yes | Easy to forget |
 
 ## Highlights
 
-- **True OS-level protection** — Calls Windows `LockWorkStation()`, not a fake overlay. Nobody can bypass the lock screen with shortcuts or Task Manager.
-- **Zero dependencies** — A single Python file using only the standard library and Win32 APIs via `ctypes`. No `pip install`, no admin privileges required.
-- **Zero log decryption** — Only inspects file size growth via `os.stat()` and visible window titles. Never reads account info, tokens, or log contents.
-- **Automatic path discovery** — Locates `GameViewer\log\server\log` automatically via running process path, Windows Uninstall registry, and common drive paths (overrideable via `--log-dir` or `UU_LOG_DIR`).
+- **True OS-level protection** — Uses Windows `LockWorkStation()` and macOS `login.framework` `SACLockScreenImmediate()` (no Accessibility permission required, no fake overlay).
+- **Zero dependencies** — Pure Python standard library + native system APIs/frameworks. No `pip install`, no admin/root privileges required.
+- **Zero log decryption** — Only inspects file size growth via `os.stat()` (plus visible window titles on Windows). Never reads account info, tokens, or log contents.
+- **Direction-aware on macOS** — `UURemoteServer` (controlled) and `UURemote` (controller) write to completely separate directories; controlling another device from your Mac will **not** trigger a lock.
 - **One lock per session** — After unlocking, the active session stays unlocked without nagging you. Re-arms automatically after `8` seconds of silence on disconnect.
-- **Silent background daemon** — Single-instance mutex prevents duplicates; starts windowless via `启动守护.vbs`.
-- **Transparent & auditable** — Distributed as plain source rather than a PyInstaller `.exe`, keeping it tiny and free of antivirus false positives.
+- **Single-instance daemon** — Named mutex on Windows, `fcntl.flock` on macOS, plus graceful `--stop` via `.stop_signal` within 1 second.
+- **Transparent & auditable** — Distributed as plain source rather than packaged binaries, keeping it tiny and free of antivirus false positives.
 
 ## Install with an AI Agent
 
-Copy and paste the prompt below to any local coding agent (Antigravity, Claude Code, Codex, Cursor, etc.):
+Copy and paste the prompt for your OS to any local coding agent (Antigravity, Claude Code, Codex, Cursor, etc.):
+
+<details>
+<summary><b>Windows Prompt</b></summary>
 
 ```text
 Please install and verify uulock (https://github.com/jevangao/uulock) on my Windows machine:
@@ -57,21 +62,167 @@ Please install and verify uulock (https://github.com/jevangao/uulock) on my Wind
 5. Ask me before starting `启动守护.vbs` in the background or adding its shortcut to `shell:startup`.
 ```
 
+</details>
+
+<details>
+<summary><b>macOS Prompt</b></summary>
+
+```text
+Please install and verify uulock (https://github.com/jevangao/uulock) on my Mac:
+
+1. Check that Python 3.9+ (built-in `/usr/bin/python3` or Homebrew `python3`) and `git` are installed.
+2. Clone https://github.com/jevangao/uulock.git to a clean local folder (e.g., `~/uulock`). Do not install any pip packages — it has zero dependencies.
+3. Run `/usr/bin/python3 uu_auto_lock_mac.py --diag` to confirm:
+   - `SACLockScreenImmediate` and `CGSSessionScreenIsLocked` are available.
+   - `/Users/Shared/UURemote/<uid>/com.netease.uuremote.server/Logs/Streamer/` is detected automatically.
+4. Remind me to confirm:
+   - Automatic sleep is disabled in System Settings -> Energy / Battery.
+   - Remote unlocking works over UU Remote after pressing Control+Command+Q.
+   - "Auto-unlock remote PC" is disabled on shared controller devices.
+5. Ask me before running `--test` to lock the screen or installing `~/Library/LaunchAgents/com.uuremote.autolock.plist`.
+```
+
+</details>
+
 ## Quick Start
 
 ### Requirements
 
-- Windows 10 / 11
-- Python 3.8+ (with `Add Python to PATH` checked)
-- NetEase UU Remote (`GameViewer`) installed on the host PC
+- **Windows**: Windows 10 / 11, Python 3.8+ (`Add Python to PATH` checked), NetEase UU Remote (`GameViewer`)
+- **macOS**: macOS (verified on **macOS 27.2.1 / arm64 + UU Remote 4.51.0**), Python 3.9+ (built-in `/usr/bin/python3` works out of the box), NetEase UU Remote
 
-### Setup
+---
+
+### macOS Setup
+
+#### 1. Prepare macOS
+- Disable **automatic sleep** in **System Settings → Energy / Battery** (turning off the display is fine).
+- Press **`Control + Command + Q`** once, then verify you can reconnect via UU Remote and unlock with your Mac login password.
+- Disable **"Auto-unlock remote PC"** on shared controller devices (or gate it with Face ID / Touch ID).
+
+#### 2. Download uulock
+Open **Terminal** and run:
+
+```bash
+git clone https://github.com/jevangao/uulock.git ~/uulock
+cd ~/uulock
+```
+
+> Or download and extract the ZIP from GitHub to any permanent folder (commands below assume `~/uulock`).
+
+#### 3. Test Screen Lock (locks immediately)
+
+```bash
+/usr/bin/python3 uu_auto_lock_mac.py --test
+```
+
+Expected output (your screen locks immediately):
+
+```text
+SACLockScreenImmediate 可用: True
+CGSSessionScreenIsLocked 可用: True
+锁屏前状态: 未锁屏
+已触发系统锁屏，方式: SACLockScreenImmediate
+```
+
+#### 4. Verify Detection Signals (optional, does not lock)
+
+```bash
+/usr/bin/python3 uu_auto_lock_mac.py --diag
+```
+
+After `--- 开始实时监测 ---` appears, test the three cases (network output is sanitized with no IPs, usernames, or account IDs):
+- **Incoming connection**: Connect to this Mac from another device → `[TRIGGER]` (`connection_log_controlled_*.slog`) grows immediately.
+- **Active session**: `[TRIGGER]` writes roughly every 3 seconds; `[KEEPALIVE]` (`streamer_log_controlled_*.slog`) also grows.
+- **Outgoing (controller) test**: Disconnect and connect *from* this Mac to another device → only `[CONTROLLER]` updates, **never** `[TRIGGER]`.
+
+Press **`Control + C`** to exit diagnostic mode.
+
+#### 5. Start the Daemon (choose one)
+
+- **Option A: Foreground (easy for initial testing)**
+
+  ```bash
+  cd ~/uulock
+  /usr/bin/python3 uu_auto_lock_mac.py
+  ```
+
+  Keep the Terminal window open; press **`Control + C`** to stop.
+
+- **Option B: Background (survives closing Terminal)**
+
+  ```bash
+  cd ~/uulock
+  nohup /usr/bin/python3 uu_auto_lock_mac.py >/dev/null 2>&1 &
+  ```
+
+- **Option C: Auto-start at Login (LaunchAgent, recommended)**
+
+  1. Copy the template to `~/Library/LaunchAgents/`:
+
+     ```bash
+     cp ~/uulock/com.uuremote.autolock.plist.example ~/Library/LaunchAgents/com.uuremote.autolock.plist
+     ```
+
+  2. Replace `/PATH/TO` with your actual directory path:
+
+     ```bash
+     sed -i '' "s|/PATH/TO|$HOME/uulock|g" ~/Library/LaunchAgents/com.uuremote.autolock.plist
+     ```
+
+     > To use Homebrew Python instead of `/usr/bin/python3`, check `which python3` and update the first `<string>` in the plist.
+
+  3. Load and start immediately:
+
+     ```bash
+     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.uuremote.autolock.plist
+     ```
+
+#### 6. Check Status & Logs
+
+```bash
+# View logs
+cat ~/uulock/uu_auto_lock.log
+
+# Follow logs live (Ctrl+C stops tailing only, not the daemon)
+tail -f ~/uulock/uu_auto_lock.log
+
+# Check LaunchAgent status (Option C)
+launchctl print gui/$(id -u)/com.uuremote.autolock | head -n 20
+```
+
+#### 7. Stop & Uninstall
+
+- **Foreground (Option A)**: Press **`Control + C`** in the running Terminal window.
+- **Background (Option B)**: Run from any Terminal:
+
+  ```bash
+  /usr/bin/python3 ~/uulock/uu_auto_lock_mac.py --stop
+  ```
+
+  Exits gracefully within 1 second (`守护进程已优雅退出。`).
+
+- **LaunchAgent (Option C)**:
+
+  ```bash
+  # Stop and disable auto-start at login
+  launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.uuremote.autolock.plist
+
+  # Optional: remove the plist file (keeps ~/uulock intact)
+  rm -f ~/Library/LaunchAgents/com.uuremote.autolock.plist
+  ```
+
+  > Run `bootstrap` again whenever you want to re-enable it.
+
+---
+
+### Windows Setup
 
 1. **Prepare Windows**
    - Set a numeric **PIN** in **Settings → Accounts → Sign-in options**.
    - Set **Sleep** to **Never** in Power settings (turning off the monitor is fine).
    - Verify once that after pressing `Win + L`, you can reconnect via UU Remote and enter your Windows PIN to unlock.
-   - Make sure **"Auto-unlock remote PC" (自动解锁被控端)** is disabled (or gated by Face ID / fingerprint) on shared controller devices.
+   - Disable **"Auto-unlock remote PC"** on shared controller devices (or gate it with Face ID / fingerprint).
 
 2. **Download uulock**
 
@@ -92,11 +243,9 @@ Please install and verify uulock (https://github.com/jevangao/uulock) on my Wind
 
    Press `Ctrl + C` to exit self-check.
 
-4. **Start silently in the background**
-
-   Double-click **`启动守护.vbs`** (runs windowless via `pythonw.exe`).
-
-   To stop the daemon, double-click **`停止守护.bat`**.
+4. **Start & stop the background daemon**
+   - **Start**: Double-click **`启动守护.vbs`** (runs windowless via `pythonw.exe`).
+   - **Stop**: Double-click **`停止守护.bat`**.
 
 5. **Optional: Run at startup**
 
@@ -107,83 +256,93 @@ Please install and verify uulock (https://github.com/jevangao/uulock) on my Wind
 ```mermaid
 stateDiagram-v2
     [*] --> Armed: Start daemon (3s grace period)
-    Armed --> Active: Trigger signal detected -> LockWorkStation()
-    Active --> Active: Keepalive signal (session still running)
+    Armed --> Active: Trigger signal detected -> OS Lock Screen
+    Active --> Active: Trigger / Keepalive signal (session active)
     Active --> Armed: Quiet for idle_reset_sec (default 8s)
 ```
 
-Every `0.5s`, **uulock** checks two lightweight signal groups:
+| Platform | Log Directory | Trigger Signals | Keepalive Signal | Poll Interval |
+| --- | --- | --- | --- | --- |
+| **Windows** | `GameViewer\log\server\log\` (auto-detected) | `connection_log_controlled*.slog`, `Nevaudiosdk*.slog`, controlled overlay window | `streamer_log_controlled*.slog` | `0.5s` |
+| **macOS** | `/Users/Shared/UURemote/<uid>/com.netease.uuremote.server/Logs/Streamer/` (dynamic per UID) | `connection_log_controlled*.slog` (reserves `Nevaudiosdk*.slog`) | `streamer_log_controlled*.slog` | `0.25s` |
 
-- **Trigger signals** (locks the PC when `Armed`):
-  - Growth in `connection_log_controlled*.slog`
-  - Growth in `Nevaudiosdk*.slog`
-  - Visible window owned by `GameViewerServer.exe` / `GameViewer.exe` matching controlled-state keywords
-- **Keepalive signal** (keeps the current session from re-locking):
-  - Growth in `streamer_log_controlled*.slog`
-
-Rotated archive logs (e.g. `*.1.slog`, `*.2.slog`) are automatically skipped. If `GameViewerServer.exe` restarts, newly created log files won't cause a false trigger.
+### Key macOS Findings (Real-Device Verified)
+1. **Controller vs. controlled are physically isolated**: `UURemoteServer` (controlled) writes to `/Users/Shared/UURemote/<uid>/com.netease.uuremote.server/Logs/Streamer/*_controlled_*.slog`, while `UURemote` (controller) writes to `~/Library/Application Support/com.netease.uuremote/Logs/streamerLog/*_controller*.slog`. Outgoing connections never trigger a lock.
+2. **Why `streamer_log_controlled` is keepalive-only**: When idle, `streamer_log_controlled_*.slog` emits small heartbeat writes (~`+221 B`) roughly every 3 minutes, whereas `connection_log_controlled_*.slog` stays at `0` bytes growth for 4+ hours.
+3. **Reconnect window**: During an active session, `connection_log_controlled_*.slog` writes roughly every 3 seconds (1–7 KB). After disconnect, `streamer_log_controlled_*.slog` may flush trailing bytes for 2–6 seconds, so re-arming completes roughly **8–14 seconds** after disconnecting.
+4. **Restart safety**: Tracks `/Users/Shared/UURemote/Shared/.active_pid` (with `pgrep -x UURemoteServer` fallback) and fresh file headers so server restarts never trigger false locks.
 
 ## CLI Reference
 
-| Command | Description |
-| --- | --- |
-| `python uu_auto_lock.py` | Start the background guard daemon |
-| `python uu_auto_lock.py --diag` | Print real-time log deltas and GameViewer windows |
-| `python uu_auto_lock.py --test` | Immediately trigger Windows lock screen once |
-| `python uu_auto_lock.py --stop` | Gracefully stop the running daemon |
-| `python uu_auto_lock.py --log-dir "<path>"` | Override the `GameViewer\log\server\log` directory |
-| `python uu_auto_lock.py --idle-reset 20` | Custom quiet duration (seconds) before re-arming (default: `8`) |
-
-You can also set the environment variable `UU_LOG_DIR` instead of passing `--log-dir`.
+| Command (`python uu_auto_lock.py` on Windows / `/usr/bin/python3 uu_auto_lock_mac.py` on macOS) | Platform | Description |
+| --- | :---: | --- |
+| *(no args)* | Win / macOS | Start the guard daemon |
+| `--diag` | Win / macOS | Real-time log deltas + GameViewer windows (Win) / sanitized network summary (macOS) |
+| `--test` | Win / macOS | Immediately trigger the OS lock screen once |
+| `--stop` | Win / macOS | Gracefully stop the running daemon via `.stop_signal` within 1s |
+| `--idle-reset 20` | Win / macOS | Custom quiet duration (seconds) before re-arming (default: `8`) |
+| `--log-dir "<path>"` | Windows | Override the `GameViewer\log\server\log` directory (or set `UU_LOG_DIR`) |
 
 ## Repository Structure
 
 ```text
 uulock/
-├── uu_auto_lock.py     # Core detector, state machine, and Win32 lock trigger
-├── 启动守护.vbs         # Silent windowless launcher (pythonw / pyw -3)
-├── 停止守护.bat         # Graceful stop helper
-├── 检测自检.bat         # Interactive diagnostic monitor
-├── README.md           # English documentation
-├── README.zh-CN.md     # Chinese documentation
-└── LICENSE             # MIT License
+├── uu_auto_lock.py                     # Windows detector, state machine, and Win32 lock trigger
+├── 启动守护.vbs                         # Windows silent windowless launcher (pythonw / pyw -3)
+├── 停止守护.bat                         # Windows graceful stop helper
+├── 检测自检.bat                         # Windows interactive diagnostic monitor
+├── uu_auto_lock_mac.py                 # macOS detector, state machine, and SACLockScreenImmediate trigger
+├── com.uuremote.autolock.plist.example # macOS LaunchAgent template (placeholder paths)
+├── README.md                           # English documentation
+├── README.zh-CN.md                     # Chinese documentation
+└── LICENSE                             # MIT License
 ```
 
 ## Privacy & Security
 
 - **No network requests** — Runs 100% offline.
-- **No credential handling** — Never touches UU Remote configs, accounts, or Windows passwords.
-- **No log reading** — Uses `os.stat()` file sizes only; never opens `.slog` contents.
-- **No admin required** — Operates entirely within standard user permissions.
-- **Local audit log** — Writes timestamps and trigger reasons only to `uu_auto_lock.log` (gitignored, auto-truncated above 1 MB).
+- **No credential handling** — Never touches UU Remote configs, accounts, or OS passwords.
+- **No log reading** — Uses `os.stat()` file sizes only; macOS `--diag` network summaries hide all IP addresses.
+- **No admin/root required** — Operates entirely within standard user permissions.
+- **Local audit log** — Writes timestamps and trigger deltas only to `uu_auto_lock.log` (gitignored, auto-truncated above 1 MB).
 
-> **Note:** On shared UU Remote accounts, **uulock** prevents unauthorized desktop control once connected, but does not prevent another device on the same account from seeing your machine online or initiating file/setting actions inside the UU client. When possible, isolate your personal PC on its own UU Remote account and enable UU Remote's **client security lock**.
+> **Note:** On shared UU Remote accounts, **uulock** prevents unauthorized desktop control once connected, but does not prevent another device on the same account from seeing your machine online or initiating file/setting actions inside the UU client. When possible, isolate your personal computer on its own UU Remote account and enable UU Remote's **client security lock**.
 
 ## FAQ
 
 <details>
 <summary><b>I disconnected and immediately reconnected, and it didn't lock again.</b></summary>
-Wait at least <code>8</code> seconds after disconnecting so logs stop flushing and the daemon re-arms. Check <code>uu_auto_lock.log</code> to see the exact <code>已重新布防</code> timestamp.
+Wait until the daemon re-arms: at least <code>8</code> seconds on Windows, or roughly <b>10–14 seconds</b> on macOS (due to 2–6s of trailing <code>streamer_log_controlled</code> writes). Check <code>uu_auto_lock.log</code> for the exact <code>已重新布防</code> timestamp.
+</details>
+
+<details>
+<summary><b>On macOS, <code>--stop</code> says no running daemon was detected.</b></summary>
+If you started <code>/usr/bin/python3 uu_auto_lock_mac.py</code> in the foreground and pressed <code>Ctrl + C</code>, it already exited gracefully. Use <code>--stop</code> when the daemon is running in the background (via <code>nohup ... &amp;</code>) or from a second Terminal tab.
 </details>
 
 <details>
 <summary><b>It re-locked while I was idle during an active remote session.</b></summary>
-Increase <code>IDLE_RESET_SEC</code> at the top of <code>uu_auto_lock.py</code> (e.g., to <code>20</code>–<code>30</code>), or start with <code>--idle-reset 25</code>.
+Increase <code>IDLE_RESET_SEC</code> at the top of the script (e.g., to <code>20</code>–<code>30</code>), or start with <code>--idle-reset 25</code>.
 </details>
 
 <details>
-<summary><b>Why is there no prebuilt <code>.exe</code> release?</b></summary>
-<code>uulock</code> is a single ~380-line pure standard-library Python script. Shipping raw source keeps it transparent, auditable, and tiny—whereas PyInstaller binaries bundling <code>LockWorkStation</code> / <code>OpenProcess</code> frequently trigger antivirus false positives.
+<summary><b>Will controlling another device from my Mac trigger a false lock?</b></summary>
+No. On macOS, controller logs live in a completely separate directory from <code>UURemoteServer</code> controlled logs, so outgoing sessions never trigger a lock.
 </details>
 
 <details>
-<summary><b>It couldn't find my UU Remote log directory.</b></summary>
+<summary><b>Why are there no prebuilt <code>.exe</code> / <code>.app</code> binaries?</b></summary>
+Both scripts are compact, zero-dependency pure standard-library Python files. Shipping raw source keeps them transparent, auditable, and tiny—whereas packaged binaries calling system lock APIs frequently trigger false positives.
+</details>
+
+<details>
+<summary><b>Windows couldn't find my UU Remote log directory.</b></summary>
 Locate <code>GameViewer\log\server\log</code> under your UU Remote install path and pass <code>--log-dir "your\path"</code> (or set <code>UU_LOG_DIR</code>).
 </details>
 
 ## Disclaimer
 
-This tool is an independent, unofficial utility and is not affiliated with or endorsed by NetEase. Future updates to UU Remote (`GameViewer`) may change log filenames or window titles—if detection breaks, run `检测自检.bat` and open an Issue.
+This tool is an independent, unofficial utility and is not affiliated with or endorsed by NetEase. Future updates to UU Remote (`GameViewer`) may change log paths, filenames, or window titles—if detection breaks, run `--diag` and open an Issue.
 
 ## License
 

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.uuremote.autolock</string>
+
+    <!-- 请将下方 Python 路径（可用 which python3 查询，或保持 /usr/bin/python3）与脚本路径替换为你的实际路径 -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/bin/python3</string>
+        <string>/PATH/TO/uu_auto_lock_mac.py</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/PATH/TO</string>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <!-- 如需异常退出后自动拉起，可改为 true；使用 --stop 时建议保持 false -->
+    <key>KeepAlive</key>
+    <false/>
+
+    <key>StandardOutPath</key>
+    <string>/PATH/TO/uu_auto_lock.launchd.out.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>/PATH/TO/uu_auto_lock.launchd.err.log</string>
+</dict>
+</plist>

@@ -1,6 +1,7 @@
 # Runtime files
 *.log
 .stop_signal
+.uu_auto_lock.lock
 
 # Python cache
 __pycache__/
@@ -12,5 +13,6 @@ venv/
 # Editor / OS
 .vscode/
 .idea/
+.DS_Store
 Thumbs.db
 Desktop.ini
