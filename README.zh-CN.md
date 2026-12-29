@@ -214,6 +214,25 @@ launchctl print gui/$(id -u)/com.uuremote.autolock | head -n 20
 
   > 如果你以后想暂时停一下又重新开启（方式 C），执行 `bootout` 停用，需要时再执行一次 `bootstrap` 即可。
 
+#### 8. 紧急一键断开并锁屏（防抢鼠标，推荐）
+
+如果已经解锁进入桌面后鼠标被对方干扰、很难点到“退出控制”，可以直接导入仓库里的 Apple 签名快捷指令 **`紧急断开UU远程.shortcut`**（**不断 Wi-Fi**，不影响正在跑的下载/聊天）：
+
+它内部执行的明文脚本为：
+
+```bash
+pkill -9 UURemoteServer 2>/dev/null || true
+pkill -9 UURemote 2>/dev/null || true
+/usr/bin/python3 -c 'import ctypes; ctypes.CDLL("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login").SACLockScreenImmediate()' 2>/dev/null || pmset displaysleepnow
+```
+
+导入与绑定步骤：
+1. 双击 **`紧急断开UU远程.shortcut`**（或在终端运行 `open ~/uulock/紧急断开UU远程.shortcut`），点 **「添加快捷指令」**。
+2. 打开「快捷指令」App → 顶部菜单 **「快捷指令 → 设置 → 高级」** → 勾选 **「允许运行脚本」**。
+3. 双击打开 **「紧急断开UU远程」** → 点右侧 **「ⓘ 信息」** → 勾选 **「用作快速操作」** → 点 **「添加键盘快捷键」**，推荐设为 **`Control + Option + Command + X`**（`⌃ ⌥ ⌘ X`，左手单手可盲按、系统无默认冲突）。
+
+此后遇到抢鼠标干扰，盲按一下 **`⌃ ⌥ ⌘ X`** 即可强退 UU远程 并立刻回到系统锁屏密码页。
+
 ---
 
 ### Windows 使用教程
@@ -293,6 +312,7 @@ uulock/
 ├── 检测自检.bat                         # Windows 实时信号自检工具
 ├── uu_auto_lock_mac.py                 # macOS 核心检测、状态机与 SACLockScreenImmediate 调用
 ├── com.uuremote.autolock.plist.example # macOS LaunchAgent 开机自启模板（占位路径）
+├── 紧急断开UU远程.shortcut             # macOS 紧急断开并锁屏快捷指令（Apple 签名，不断 Wi-Fi）
 ├── README.md                           # 英文说明文档
 ├── README.zh-CN.md                     # 中文说明文档
 └── LICENSE                             # MIT 开源协议

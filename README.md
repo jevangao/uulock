@@ -214,6 +214,25 @@ launchctl print gui/$(id -u)/com.uuremote.autolock | head -n 20
 
   > Run `bootstrap` again whenever you want to re-enable it.
 
+#### 8. Emergency Disconnect & Lock Shortcut (Recommended)
+
+If your desktop is already unlocked and someone is interfering with your mouse so you can't click "End Control", import the included Apple-signed shortcut **`紧急断开UU远程.shortcut`** (does **not** turn off Wi-Fi, so downloads/calls keep running):
+
+Plaintext shell script inside the shortcut:
+
+```bash
+pkill -9 UURemoteServer 2>/dev/null || true
+pkill -9 UURemote 2>/dev/null || true
+/usr/bin/python3 -c 'import ctypes; ctypes.CDLL("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login").SACLockScreenImmediate()' 2>/dev/null || pmset displaysleepnow
+```
+
+Setup:
+1. Double-click **`紧急断开UU远程.shortcut`** (or run `open ~/uulock/紧急断开UU远程.shortcut`) and click **Add Shortcut**.
+2. Open **Shortcuts → Settings → Advanced** and enable **Allow Running Scripts**.
+3. Open **紧急断开UU远程** → click **ⓘ (Info)** on the right → check **Use as Quick Action** → click **Add Keyboard Shortcut**. Recommended combo: **`Control + Option + Command + X`** (`⌃ ⌥ ⌘ X`, easy left-hand blind press with no default macOS conflict).
+
+Press **`⌃ ⌥ ⌘ X`** anytime to immediately kill UU Remote and drop straight back to the macOS lock screen.
+
 ---
 
 ### Windows Setup
@@ -293,6 +312,7 @@ uulock/
 ├── 检测自检.bat                         # Windows interactive diagnostic monitor
 ├── uu_auto_lock_mac.py                 # macOS detector, state machine, and SACLockScreenImmediate trigger
 ├── com.uuremote.autolock.plist.example # macOS LaunchAgent template (placeholder paths)
+├── 紧急断开UU远程.shortcut             # macOS emergency disconnect & lock shortcut (signed, keeps Wi-Fi on)
 ├── README.md                           # English documentation
 ├── README.zh-CN.md                     # Chinese documentation
 └── LICENSE                             # MIT License
