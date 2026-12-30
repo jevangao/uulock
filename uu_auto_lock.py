@@ -27,6 +27,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
@@ -554,15 +555,19 @@ def auto_detect_log_dir(override: str = "") -> str:
 # 日志与检测器
 # ---------------------------------------------------------------------------
 
+_LOG_LOCK = threading.Lock()
+
+
 def log_event(msg: str) -> None:
     ts = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    try:
-        if LOG_PATH.exists() and LOG_PATH.stat().st_size > 1024 * 1024:
-            LOG_PATH.write_text("", encoding="utf-8")
-        with LOG_PATH.open("a", encoding="utf-8") as f:
-            f.write(f"[{ts}] {msg}\n")
-    except Exception:
-        pass
+    with _LOG_LOCK:
+        try:
+            if LOG_PATH.exists() and LOG_PATH.stat().st_size > 1024 * 1024:
+                LOG_PATH.write_text("", encoding="utf-8")
+            with LOG_PATH.open("a", encoding="utf-8") as f:
+                f.write(f"[{ts}] {msg}\n")
+        except Exception:
+            pass
 
 
 class UURemoteDetector:
@@ -835,4 +840,8 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except BaseException:
+        log_event(f"致命异常退出:\n{traceback.format_exc()}")
+        raise
